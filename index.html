@@ -1,0 +1,2136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlueMarbleRadio — Live 3D World Radio</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <!-- Three.js, OrbitControls, TopoJSON -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <style>
+    :root {
+      --glass-bg: rgba(10, 15, 28, 0.72);
+      --glass-border: rgba(148, 197, 255, 0.16);
+      --glass-highlight: rgba(56, 189, 248, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #030712;
+      color: #f8fafc;
+      user-select: none;
+    }
+
+    .font-display {
+      font-family: 'Space Grotesk', 'Inter', sans-serif;
+    }
+
+    /* Fullscreen WebGL Canvas & Nebula Backdrop */
+    #bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      transition: background 0.6s ease;
+      background: radial-gradient(ellipse at 25% 20%, rgba(14, 42, 92, 0.45) 0%, transparent 55%),
+                  radial-gradient(ellipse at 80% 80%, rgba(45, 20, 88, 0.35) 0%, transparent 50%),
+                  #02050e;
+    }
+
+    #globe-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      cursor: grab;
+    }
+    #globe-container:active {
+      cursor: grabbing;
+    }
+
+    /* Country Labels Overlay */
+    #country-labels-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .country-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(236, 248, 255, 0.92);
+      text-shadow:
+        0 0 6px rgba(2, 6, 23, 0.98),
+        0 1px 3px rgba(0, 0, 0, 0.95),
+        0 0 12px rgba(14, 165, 233, 0.35);
+      white-space: nowrap;
+      transition: opacity 0.2s ease;
+      will-change: transform, opacity;
+    }
+
+    /* Glassmorphism Panels */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Custom Scrollbar */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.3);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.35);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.6);
+    }
+
+    /* Animated Audio Spectrum Bars */
+    .eq-bar {
+      width: 3px;
+      border-radius: 999px;
+      background: linear-gradient(to top, #0284c7, #38bdf8, #a5f3fc);
+      animation: eqBounce 1s ease-in-out infinite;
+    }
+    .eq-paused .eq-bar {
+      animation: none;
+      height: 4px !important;
+      opacity: 0.4;
+    }
+    @keyframes eqBounce {
+      0%, 100% { height: 5px; }
+      50% { height: 18px; }
+    }
+
+    /* Random CTA Glow */
+    .btn-random-glow {
+      background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 45%, #06b6d4 100%);
+      box-shadow: 0 0 22px rgba(14, 165, 233, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+    .btn-random-glow:hover {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 0 30px rgba(56, 189, 248, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      filter: brightness(1.08);
+    }
+    .btn-random-glow:active {
+      transform: scale(0.98);
+    }
+
+    /* Identify Song Radar Pulse */
+    @keyframes radarPulse {
+      0% { transform: scale(0.6); opacity: 0.9; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .radar-ring {
+      animation: radarPulse 1.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+    }
+
+    /* Station Hover Tooltip */
+    #station-tooltip {
+      position: fixed;
+      z-index: 40;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, -125%);
+      transition: opacity 0.15s ease;
+    }
+
+    /* Range Input Styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      height: 4px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+    }
+
+    /* Sidebar Slide Transitions */
+    .sidebar-collapsed {
+      transform: translateX(-110%);
+    }
+    .drawer-collapsed {
+      transform: translateX(110%);
+    }
+  </style>
+</head>
+<body>
+  <!-- Background Layer (Space Nebula or Solid/Gradient Preset) -->
+  <div id="bg-layer"></div>
+
+  <!-- 3D WebGL Globe Container -->
+  <div id="globe-container"></div>
+
+  <!-- Projected Country Name Labels -->
+  <div id="country-labels-layer"></div>
+
+  <!-- Hover Tooltip for Glowing Radio Station Dots -->
+  <div id="station-tooltip" class="glass-panel rounded-xl px-3 py-2 text-xs max-w-[240px]">
+    <div id="tooltip-name" class="font-semibold text-sky-200 truncate"></div>
+    <div id="tooltip-loc" class="text-slate-300 text-[11px] truncate"></div>
+  </div>
+
+  <!-- TOP HUD BAR -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Left: Sidebar Toggle + Blue Marble Radio Logo -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btn-toggle-sidebar" title="Toggle Station Explorer" class="glass-panel hover:bg-slate-800/80 text-sky-300 p-2.5 rounded-xl transition flex items-center justify-center">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+        </svg>
+      </button>
+
+      <!-- Bespoke Blue Marble Radio Brand Mark -->
+      <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-3">
+        <svg class="w-9 h-9 shrink-0" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Blue Marble Radio Logo">
+          <defs>
+            <radialGradient id="bmSphere" cx="35%" cy="30%" r="68%">
+              <stop offset="0%" stop-color="#7dd3fc" />
+              <stop offset="38%" stop-color="#0284c7" />
+              <stop offset="80%" stop-color="#1e3a8a" />
+              <stop offset="100%" stop-color="#0f172a" />
+            </radialGradient>
+            <linearGradient id="bmWave" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#38bdf8" />
+              <stop offset="100%" stop-color="#a5f3fc" />
+            </linearGradient>
+          </defs>
+          <!-- Outer Radio Wave Arcs -->
+          <path d="M11 22C7 31 9 43 17 50" stroke="url(#bmWave)" stroke-width="2.2" stroke-linecap="round" opacity="0.65" />
+          <path d="M53 42C57 33 55 21 47 14" stroke="url(#bmWave)" stroke-width="2.2" stroke-linecap="round" opacity="0.65" />
+          <ellipse cx="32" cy="32" rx="28" ry="11" transform="rotate(-24 32 32)" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.8" />
+          <!-- Sapphire Globe -->
+          <circle cx="32" cy="32" r="18" fill="url(#bmSphere)" stroke="#7dd3fc" stroke-width="1.2" />
+          <!-- Stylized Continents -->
+          <path d="M22 25C25 22 30 22 33 25C35 27 33 30 30 31C27 32 24 35 26 39C27 41 24 44 21 41C18 37 18 29 22 25Z" fill="#34d399" opacity="0.65" />
+          <path d="M38 22C42 23 45 27 44 32C43 36 39 39 37 36C36 33 38 30 36 27C35 25 36 22 38 22Z" fill="#6ee7b7" opacity="0.55" />
+          <!-- Glowing Signal Beacon -->
+          <circle cx="43" cy="21" r="2.8" fill="#fef08a" />
+          <circle cx="43" cy="21" r="5.5" stroke="#fde047" stroke-width="1.2" opacity="0.7" />
+        </svg>
+        <div class="leading-tight">
+          <h1 class="font-display font-bold text-sm sm:text-base tracking-tight text-white">
+            Blue<span class="text-sky-400">Marble</span>Radio
+          </h1>
+          <div class="flex items-center gap-1.5 text-[10px] text-slate-300">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="header-station-count">Loading stations...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Solar Time, Borders Toggle, Background Switcher, Playlist -->
+    <div class="flex items-center gap-2 pointer-events-auto flex-wrap justify-end">
+      <!-- Live Solar Day/Night Control -->
+      <div class="glass-panel rounded-xl px-3 py-1.5 flex items-center gap-2.5 text-xs">
+        <button id="btn-solar-mode" title="Toggle Real-Time vs Manual Solar Time" class="flex items-center gap-1.5 text-amber-300 hover:text-amber-200 font-medium transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4" />
+            <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+          </svg>
+          <span id="solar-time-label" class="font-mono text-[11px]">UTC --:--</span>
+        </button>
+        <div id="solar-scrubber-wrap" class="hidden sm:flex items-center gap-1.5 border-l border-slate-700/70 pl-2">
+          <input id="solar-scrubber" type="range" min="0" max="1439" value="720" class="w-20" title="Scrub Day/Night Terminator" />
+          <button id="btn-solar-live" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 font-semibold">LIVE</button>
+        </div>
+      </div>
+
+      <!-- Country Borders & Names Toggle -->
+      <button id="btn-toggle-borders" title="Toggle Country Borders & Names" class="glass-panel hover:bg-slate-800/80 text-sky-300 px-2.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span class="hidden md:inline">Borders</span>
+      </button>
+
+      <!-- Background Switcher -->
+      <div class="relative">
+        <button id="btn-bg-menu" title="Change Space Background" class="glass-panel hover:bg-slate-800/80 text-slate-200 px-2.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4 text-indigo-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+          <span class="hidden md:inline">Sky</span>
+        </button>
+
+        <!-- Background Dropdown -->
+        <div id="bg-dropdown" class="hidden absolute right-0 mt-2 w-60 glass-panel rounded-2xl p-3 space-y-2.5 z-50">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Backdrop Theme</div>
+          <div class="grid grid-cols-2 gap-1.5 text-xs">
+            <button data-bg="starry" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 text-left font-medium hover:bg-sky-500/30 transition">✦ Starry Night</button>
+            <button data-bg="obsidian" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-slate-900/70 border border-slate-700/70 text-slate-200 text-left hover:border-slate-500 transition">Obsidian</button>
+            <button data-bg="sapphire" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-blue-950/70 border border-blue-800/70 text-blue-200 text-left hover:border-blue-500 transition">Sapphire</button>
+            <button data-bg="violet" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-purple-950/70 border border-purple-800/70 text-purple-200 text-left hover:border-purple-500 transition">Cosmic Violet</button>
+            <button data-bg="emerald" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-800/70 text-emerald-200 text-left hover:border-emerald-500 transition">Aurora Green</button>
+            <button data-bg="amber" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-amber-950/70 border border-amber-800/70 text-amber-200 text-left hover:border-amber-500 transition">Sunset Amber</button>
+            <button data-bg="slate" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-slate-700/70 border border-slate-500/70 text-slate-100 text-left hover:border-slate-400 transition">Slate Minimal</button>
+            <button data-bg="light" class="bg-preset-btn px-2.5 py-1.5 rounded-lg bg-slate-200 text-slate-900 border border-slate-300 text-left font-medium hover:bg-white transition">Soft Light</button>
+          </div>
+          <div class="pt-2 border-t border-slate-700/60 flex items-center justify-between gap-2">
+            <label for="custom-bg-color" class="text-xs text-slate-300">Custom Color</label>
+            <input id="custom-bg-color" type="color" value="#0a192f" class="w-8 h-7 rounded cursor-pointer bg-transparent border-0" />
+          </div>
+        </div>
+      </div>
+
+      <!-- My Playlist Drawer Button -->
+      <button id="btn-open-playlist" class="glass-panel hover:bg-slate-800/80 text-white px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition">
+        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+        </svg>
+        <span class="hidden sm:inline">My Playlist</span>
+        <span id="playlist-count-badge" class="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 text-[10px] font-bold">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- LEFT COLLAPSIBLE STATION FILTER & BROWSER SIDEBAR -->
+  <aside id="left-sidebar" class="fixed top-20 bottom-24 left-3 z-20 w-[310px] max-w-[calc(100vw-24px)] glass-panel rounded-2xl flex flex-col overflow-hidden transition-transform duration-300">
+    <!-- Search & Filter Controls -->
+    <div class="p-3.5 border-b border-slate-700/50 space-y-2.5 shrink-0">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-sky-300">Explore Stations</span>
+        <button id="btn-reset-filters" class="text-[11px] text-slate-400 hover:text-sky-300 transition">Reset Filters</button>
+      </div>
+
+      <!-- Search Input -->
+      <div class="relative">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input id="filter-search" type="text" placeholder="Search station, city, country, genre..." class="w-full bg-slate-900/70 border border-slate-700/70 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400 transition" />
+      </div>
+
+      <!-- Region & Country Dropdowns -->
+      <div class="grid grid-cols-2 gap-2">
+        <select id="filter-region" class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+          <option value="all">All Regions</option>
+          <option value="North America">North America</option>
+          <option value="South America">South America</option>
+          <option value="Europe">Europe</option>
+          <option value="Africa">Africa</option>
+          <option value="Asia">Asia</option>
+          <option value="Oceania">Oceania</option>
+        </select>
+
+        <select id="filter-country" class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+          <option value="all">All Countries</option>
+        </select>
+      </div>
+
+      <!-- Language & Genre Dropdowns -->
+      <div class="grid grid-cols-2 gap-2">
+        <select id="filter-language" class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+          <option value="all">All Languages</option>
+        </select>
+
+        <select id="filter-genre" class="bg-slate-900/70 border border-slate-700/70 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-400">
+          <option value="all">All Genres</option>
+        </select>
+      </div>
+
+      <!-- Quick Genre Chips -->
+      <div id="genre-chips" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
+        <span id="filtered-count-text">0 stations on globe</span>
+        <span class="text-sky-400/80">Click dot or list</span>
+      </div>
+    </div>
+
+    <!-- Station List -->
+    <div id="station-list" class="flex-1 overflow-y-auto custom-scroll p-2 space-y-1">
+      <!-- Populated dynamically -->
+    </div>
+  </aside>
+
+  <!-- BOTTOM FLOATING AUDIO PLAYER & RANDOM STATION DOCK -->
+  <footer class="fixed bottom-3 left-3 right-3 z-20 flex justify-center pointer-events-none">
+    <div class="glass-panel rounded-2xl px-3.5 py-2.5 w-full max-w-5xl pointer-events-auto flex flex-col md:flex-row items-center justify-between gap-3">
+      <!-- Active Station Info + Spectrum -->
+      <div class="flex items-center gap-3 w-full md:w-auto md:min-w-[240px] md:max-w-[320px]">
+        <div id="eq-visualizer" class="eq-paused flex items-end gap-[3px] h-6 px-2 py-1 rounded-xl bg-slate-900/70 border border-slate-700/60 shrink-0">
+          <div class="eq-bar" style="animation-delay: 0s"></div>
+          <div class="eq-bar" style="animation-delay: 0.2s"></div>
+          <div class="eq-bar" style="animation-delay: 0.4s"></div>
+          <div class="eq-bar" style="animation-delay: 0.15s"></div>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <span id="player-station-name" class="font-semibold text-sm text-white truncate">Select a glowing dot or Random</span>
+            <span id="player-live-badge" class="hidden shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-rose-500/25 text-rose-300 border border-rose-500/40">LIVE</span>
+          </div>
+          <div id="player-station-meta" class="text-[11px] text-slate-400 truncate">Explore live radio across Earth</div>
+        </div>
+      </div>
+
+      <!-- Center: Playback Controls + Prominent Random Station CTA -->
+      <div class="flex items-center gap-2 flex-wrap justify-center">
+        <button id="btn-prev" title="Previous Station" class="p-2 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-slate-200 transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+
+        <button id="btn-play-pause" title="Play / Pause" class="p-2.5 rounded-xl bg-white text-slate-950 hover:bg-sky-100 transition shadow-lg">
+          <svg id="icon-play" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="icon-pause" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+
+        <button id="btn-next" title="Next Station" class="p-2 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-slate-200 transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+
+        <!-- PROMINENT RANDOM STATION BUTTON -->
+        <button id="btn-random-station" title="Spin to a Random Station (Shortcut: R)" class="btn-random-glow px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-white flex items-center gap-2 ml-1">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Random Station</span>
+        </button>
+
+        <!-- IDENTIFY SONG BUTTON -->
+        <button id="btn-identify-song" title="Identify the currently playing song" class="px-3.5 py-2 rounded-full bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 text-xs sm:text-sm font-semibold flex items-center gap-2 transition">
+          <svg class="w-4 h-4 text-indigo-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          </svg>
+          <span>Identify Song</span>
+        </button>
+      </div>
+
+      <!-- Right: Volume Control -->
+      <div class="hidden lg:flex items-center gap-2 w-32">
+        <button id="btn-mute" title="Mute / Unmute" class="text-slate-300 hover:text-white transition">
+          <svg id="icon-vol-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+          <svg id="icon-vol-off" class="w-4 h-4 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+        </button>
+        <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="0.85" class="w-full" />
+      </div>
+    </div>
+  </footer>
+
+  <!-- RIGHT SLIDE-OVER: MY PLAYLIST DRAWER -->
+  <aside id="playlist-drawer" class="fixed top-3 bottom-3 right-3 z-30 w-[360px] max-w-[calc(100vw-24px)] glass-panel rounded-2xl flex flex-col overflow-hidden transition-transform duration-300 drawer-collapsed">
+    <div class="p-4 border-b border-slate-700/60 flex items-center justify-between">
+      <div>
+        <h2 class="font-display font-bold text-base text-white flex items-center gap-2">
+          <span class="text-emerald-400">♫</span> My Discovered Playlist
+        </h2>
+        <p class="text-[11px] text-slate-400">Saved locally — zero signup required</p>
+      </div>
+      <button id="btn-close-playlist" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <!-- Streaming Platform Export Bar -->
+    <div class="p-3 bg-slate-900/50 border-b border-slate-700/50 space-y-2">
+      <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Export & Streaming Integrations</div>
+      <div class="grid grid-cols-2 gap-1.5 text-xs">
+        <button id="btn-export-youtube" class="px-2.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-medium flex items-center justify-center gap-1.5 transition">
+          <span>▶</span> YouTube Queue
+        </button>
+        <button id="btn-export-spotify" class="px-2.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-medium flex items-center justify-center gap-1.5 transition">
+          <span>●</span> To Spotify
+        </button>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+        <button id="btn-copy-tracks" class="px-2 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition">Copy List</button>
+        <button id="btn-download-csv" class="px-2 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition">CSV File</button>
+        <button id="btn-download-m3u" class="px-2 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition">M3U File</button>
+      </div>
+    </div>
+
+    <!-- Saved Songs List -->
+    <div id="playlist-items" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2">
+      <!-- Populated dynamically -->
+    </div>
+
+    <!-- Footer: Add Manual Track + Clear -->
+    <div class="p-3 border-t border-slate-700/60 flex items-center justify-between gap-2 bg-slate-900/40">
+      <button id="btn-manual-add-song" class="text-xs text-sky-300 hover:text-sky-200 font-medium">+ Add Song Manually</button>
+      <button id="btn-clear-playlist" class="text-xs text-rose-400 hover:text-rose-300">Clear All</button>
+    </div>
+  </aside>
+
+  <!-- SONG IDENTIFICATION MODAL -->
+  <div id="identify-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-indigo-400/30">
+      <div class="p-4 border-b border-slate-700/60 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-indigo-400 animate-pulse"></span>
+          <h3 class="font-display font-bold text-base text-white">Song Identifier</h3>
+        </div>
+        <button id="btn-close-identify" class="text-slate-400 hover:text-white p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <!-- Animated Acoustic Radar -->
+        <div id="identify-radar" class="flex flex-col items-center justify-center py-4">
+          <div class="relative w-20 h-20 flex items-center justify-center">
+            <div class="radar-ring absolute inset-0 rounded-full border-2 border-indigo-400/60"></div>
+            <div class="radar-ring absolute inset-0 rounded-full border-2 border-sky-400/50" style="animation-delay: 0.6s"></div>
+            <div class="w-12 h-12 rounded-full bg-indigo-500/30 border border-indigo-400 flex items-center justify-center text-indigo-200">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+              </svg>
+            </div>
+          </div>
+          <p id="identify-status-text" class="mt-3 text-xs text-indigo-200 font-medium text-center">Checking live station metadata...</p>
+        </div>
+
+        <!-- Result / Editable Confirmation Form -->
+        <div id="identify-result-form" class="space-y-3">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Song Title</label>
+            <input id="id-song-title" type="text" placeholder="Enter or confirm song title" class="w-full bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Artist</label>
+            <input id="id-song-artist" type="text" placeholder="Enter or confirm artist name" class="w-full bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+          </div>
+
+          <div class="flex items-center gap-2 pt-1">
+            <button id="btn-save-identified" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">
+              + Add to My Playlist
+            </button>
+            <button id="btn-mic-listen" title="Record 6s via Microphone for AudD Recognition" class="px-3 py-2.5 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-indigo-200 text-xs font-medium transition">
+              🎙 Listen (6s)
+            </button>
+          </div>
+
+          <!-- Quick External Lookup & Optional AudD Token -->
+          <div class="pt-2 border-t border-slate-700/60 flex items-center justify-between text-[11px]">
+            <a id="id-google-lookup" href="#" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Search Station Playlist ↗</a>
+            <button id="btn-toggle-audd-key" class="text-slate-400 hover:text-slate-200">⚙ AudD API Key</button>
+          </div>
+          <div id="audd-key-wrap" class="hidden pt-1">
+            <input id="audd-api-token" type="password" placeholder="Optional free AudD.io API token (blank = demo)" class="w-full bg-slate-900/80 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium text-sky-100 opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+  <!-- Hidden HTML5 Audio Element -->
+  <audio id="radio-audio" crossorigin="anonymous" preload="none"></audio>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. BUILT-IN VERIFIED GLOBAL FALLBACK STATIONS (55+ across 6 continents)
+      // =========================================================================
+      const FALLBACK_STATIONS = [
+        // North America
+        { id: 'fb-1', name: 'SomaFM: Groove Salad', country: 'United States', region: 'North America', city: 'San Francisco', lat: 37.7749, lng: -122.4194, language: 'English', tags: ['ambient', 'chillout', 'electronic', 'downtempo'], bitrate: 128, url: 'https://ice2.somafm.com/groovesalad-128-mp3', somafm: 'groovesalad' },
+        { id: 'fb-2', name: 'SomaFM: Drone Zone', country: 'United States', region: 'North America', city: 'San Francisco', lat: 37.79, lng: -122.40, language: 'English', tags: ['ambient', 'space', 'drone'], bitrate: 128, url: 'https://ice2.somafm.com/dronezone-128-mp3', somafm: 'dronezone' },
+        { id: 'fb-3', name: 'SomaFM: Secret Agent', country: 'United States', region: 'North America', city: 'San Francisco', lat: 37.75, lng: -122.44, language: 'English', tags: ['lounge', 'chillout', 'jazz'], bitrate: 128, url: 'https://ice2.somafm.com/secretagent-128-mp3', somafm: 'secretagent' },
+        { id: 'fb-4', name: 'SomaFM: Lush', country: 'United States', region: 'North America', city: 'San Francisco', lat: 37.76, lng: -122.39, language: 'English', tags: ['electronic', 'chillout', 'indie'], bitrate: 128, url: 'https://ice2.somafm.com/lush-128-mp3', somafm: 'lush' },
+        { id: 'fb-5', name: 'SomaFM: DEF CON Radio', country: 'United States', region: 'North America', city: 'Las Vegas', lat: 36.1699, lng: -115.1398, language: 'English', tags: ['electronic', 'techno', 'ambient'], bitrate: 128, url: 'https://ice2.somafm.com/defcon-128-mp3', somafm: 'defcon' },
+        { id: 'fb-6', name: 'Radio Paradise (Main Mix)', country: 'United States', region: 'North America', city: 'Paradise, CA', lat: 39.7596, lng: -121.6219, language: 'English', tags: ['rock', 'indie', 'eclectic', 'world'], bitrate: 320, url: 'https://stream.radioparadise.com/aac-320', rpChan: 0 },
+        { id: 'fb-7', name: 'Radio Paradise (Mellow Mix)', country: 'United States', region: 'North America', city: 'Paradise, CA', lat: 39.80, lng: -121.55, language: 'English', tags: ['chillout', 'indie', 'folk', 'rock'], bitrate: 320, url: 'https://stream.radioparadise.com/mellow-320', rpChan: 1 },
+        { id: 'fb-8', name: 'Radio Paradise (Global Mix)', country: 'United States', region: 'North America', city: 'Paradise, CA', lat: 39.72, lng: -121.68, language: 'English', tags: ['world', 'eclectic', 'folk'], bitrate: 320, url: 'https://stream.radioparadise.com/global-320', rpChan: 3 },
+        { id: 'fb-9', name: 'KEXP 90.3 FM Seattle', country: 'United States', region: 'North America', city: 'Seattle', lat: 47.6062, lng: -122.3321, language: 'English', tags: ['indie', 'rock', 'alternative'], bitrate: 128, url: 'https://kexp-mp3-128.streamguys1.com/kexp128.mp3' },
+        { id: 'fb-10', name: 'KCRW Eclectic24', country: 'United States', region: 'North America', city: 'Los Angeles', lat: 34.0195, lng: -118.4912, language: 'English', tags: ['indie', 'electronic', 'eclectic'], bitrate: 128, url: 'https://kcrw.streamguys1.com/kcrw_192k_mp3_e24' },
+        { id: 'fb-11', name: 'WNYC 93.9 FM', country: 'United States', region: 'North America', city: 'New York', lat: 40.7128, lng: -74.0060, language: 'English', tags: ['news', 'talk', 'public'], bitrate: 128, url: 'https://fm939.wnyc.org/wnycfm' },
+        { id: 'fb-12', name: 'WBGO Jazz 88.3', country: 'United States', region: 'North America', city: 'Newark', lat: 40.7357, lng: -74.1724, language: 'English', tags: ['jazz', 'blues'], bitrate: 128, url: 'https://wbgo.streamguys1.com/wbgo128' },
+        { id: 'fb-13', name: 'WWOZ New Orleans 90.7', country: 'United States', region: 'North America', city: 'New Orleans', lat: 29.9511, lng: -90.0715, language: 'English', tags: ['jazz', 'blues', 'funk', 'soul'], bitrate: 128, url: 'https://wwoz-sc.streamguys1.com/wwoz-hi.mp3' },
+        { id: 'fb-14', name: 'CBC Music Toronto', country: 'Canada', region: 'North America', city: 'Toronto', lat: 43.6532, lng: -79.3832, language: 'English', tags: ['indie', 'classical', 'jazz'], bitrate: 128, url: 'https://cbcliveradio-lh.akamaihd.net/i/CBCR2_TOR@382863/master.m3u8' },
+        { id: 'fb-15', name: 'CISM 89.3 Montreal', country: 'Canada', region: 'North America', city: 'Montreal', lat: 45.5017, lng: -73.5673, language: 'French', tags: ['indie', 'alternative', 'rock'], bitrate: 128, url: 'https://stream03.ustream.ca/cism128.mp3' },
+        { id: 'fb-16', name: 'Reactor 105.7 FM', country: 'Mexico', region: 'North America', city: 'Mexico City', lat: 19.4326, lng: -99.1332, language: 'Spanish', tags: ['rock', 'indie', 'alternative'], bitrate: 128, url: 'https://s2.mexside.net/8002/stream' },
+        { id: 'fb-17', name: 'Ibero 90.9 FM', country: 'Mexico', region: 'North America', city: 'Mexico City', lat: 19.37, lng: -99.26, language: 'Spanish', tags: ['indie', 'electronic', 'world'], bitrate: 128, url: 'https://noasrv.caster.fm:10182/live' },
+
+        // Europe
+        { id: 'fb-18', name: 'FIP Radio France', country: 'France', region: 'Europe', city: 'Paris', lat: 48.8566, lng: 2.3522, language: 'French', tags: ['eclectic', 'jazz', 'world', 'electronic'], bitrate: 192, url: 'https://icecast.radiofrance.fr/fip-hifi.aac', fip: true },
+        { id: 'fb-19', name: 'FIP Groove', country: 'France', region: 'Europe', city: 'Paris', lat: 48.87, lng: 2.33, language: 'French', tags: ['funk', 'soul', 'hip-hop', 'jazz'], bitrate: 192, url: 'https://icecast.radiofrance.fr/fipgroove-hifi.aac' },
+        { id: 'fb-20', name: 'Radio Nova Paris', country: 'France', region: 'Europe', city: 'Paris', lat: 48.85, lng: 2.38, language: 'French', tags: ['eclectic', 'world', 'electronic'], bitrate: 128, url: 'https://novazz.ice.infomaniak.ch/novazz-128.mp3' },
+        { id: 'fb-21', name: 'Radio Meuh', country: 'France', region: 'Europe', city: 'La Clusaz', lat: 45.9042, lng: 6.4231, language: 'French', tags: ['eclectic', 'funk', 'chillout'], bitrate: 128, url: 'https://radiomeuh.ice.infomaniak.ch/radiomeuh-128.mp3' },
+        { id: 'fb-22', name: 'NTS Radio 1 London', country: 'United Kingdom', region: 'Europe', city: 'London', lat: 51.5074, lng: -0.1278, language: 'English', tags: ['electronic', 'hip-hop', 'indie', 'ambient'], bitrate: 128, url: 'https://stream-relay-geo.ntslive.net/stream' },
+        { id: 'fb-23', name: 'NTS Radio 2 London', country: 'United Kingdom', region: 'Europe', city: 'London', lat: 51.52, lng: -0.08, language: 'English', tags: ['electronic', 'world', 'jazz'], bitrate: 128, url: 'https://stream-relay-geo.ntslive.net/stream2' },
+        { id: 'fb-24', name: 'Classic FM UK', country: 'United Kingdom', region: 'Europe', city: 'London', lat: 51.49, lng: -0.14, language: 'English', tags: ['classical'], bitrate: 128, url: 'https://media-ice.musicradio.com/ClassicFMMP3' },
+        { id: 'fb-25', name: 'Radio Swiss Jazz', country: 'Switzerland', region: 'Europe', city: 'Basel', lat: 47.5596, lng: 7.5886, language: 'German', tags: ['jazz', 'blues', 'soul'], bitrate: 128, url: 'https://stream.srg-ssr.ch/m/rsj/mp3_128' },
+        { id: 'fb-26', name: 'Radio Swiss Classic', country: 'Switzerland', region: 'Europe', city: 'Basel', lat: 47.54, lng: 7.60, language: 'German', tags: ['classical'], bitrate: 128, url: 'https://stream.srg-ssr.ch/m/rsc_de/mp3_128' },
+        { id: 'fb-27', name: 'Radio Swiss Pop', country: 'Switzerland', region: 'Europe', city: 'Bern', lat: 46.9480, lng: 7.4474, language: 'German', tags: ['pop', 'rock'], bitrate: 128, url: 'https://stream.srg-ssr.ch/m/rsp/mp3_128' },
+        { id: 'fb-28', name: 'FluxFM Berlin', country: 'Germany', region: 'Europe', city: 'Berlin', lat: 52.5200, lng: 13.4050, language: 'German', tags: ['indie', 'electronic', 'alternative'], bitrate: 128, url: 'https://streams.fluxfm.de/live/mp3-320/audio/' },
+        { id: 'fb-29', name: 'ByteFM Hamburg', country: 'Germany', region: 'Europe', city: 'Hamburg', lat: 53.5511, lng: 9.9937, language: 'German', tags: ['indie', 'electronic', 'eclectic'], bitrate: 128, url: 'https://www.byte.fm/stream/bytefm.m3u' },
+        { id: 'fb-30', name: 'Ibiza Global Radio', country: 'Spain', region: 'Europe', city: 'Ibiza', lat: 38.9067, lng: 1.4206, language: 'Spanish', tags: ['electronic', 'house', 'chillout'], bitrate: 128, url: 'https://listenssl.ibizaglobalradio.com:8024/ibizaglobalradio.mp3' },
+        { id: 'fb-31', name: 'Radio 3 RNE Madrid', country: 'Spain', region: 'Europe', city: 'Madrid', lat: 40.4168, lng: -3.7038, language: 'Spanish', tags: ['indie', 'rock', 'world'], bitrate: 128, url: 'https://dispatcher.rndfnk.com/crtve/rne3/main/mp3/high' },
+        { id: 'fb-32', name: 'Radio Capital Italy', country: 'Italy', region: 'Europe', city: 'Rome', lat: 41.9028, lng: 12.4964, language: 'Italian', tags: ['pop', 'rock', 'classic'], bitrate: 128, url: 'https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiocapital/radiocapital/master_ma.m3u8' },
+        { id: 'fb-33', name: 'NPO Radio 2', country: 'Netherlands', region: 'Europe', city: 'Hilversum', lat: 52.2292, lng: 5.1669, language: 'Dutch', tags: ['pop', 'rock'], bitrate: 192, url: 'https://icecast.omroep.nl/radio2-bb-mp3' },
+        { id: 'fb-34', name: 'Sublime FM Jazz', country: 'Netherlands', region: 'Europe', city: 'Amsterdam', lat: 52.3676, lng: 4.9041, language: 'Dutch', tags: ['jazz', 'funk', 'soul'], bitrate: 128, url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/SUBLIME.mp3' },
+        { id: 'fb-35', name: 'Sveriges Radio P3', country: 'Sweden', region: 'Europe', city: 'Stockholm', lat: 59.3293, lng: 18.0686, language: 'Swedish', tags: ['pop', 'indie', 'hip-hop'], bitrate: 192, url: 'https://sverigesradio.se/topsy/direkt/164-hi-mp3.m3u' },
+        { id: 'fb-36', name: 'NRK Jazz Oslo', country: 'Norway', region: 'Europe', city: 'Oslo', lat: 59.9139, lng: 10.7522, language: 'Norwegian', tags: ['jazz'], bitrate: 192, url: 'https://lyd.nrk.no/nrk_radio_jazz_mp3_h' },
+        { id: 'fb-37', name: 'RÚV Rás 2', country: 'Iceland', region: 'Europe', city: 'Reykjavik', lat: 64.1466, lng: -21.9426, language: 'Icelandic', tags: ['indie', 'rock', 'pop'], bitrate: 128, url: 'https://ruv-ras2-live-hls.secure.footprint.net/hls-live/ruv-ras2/_definst_/live.m3u8' },
+        { id: 'fb-38', name: 'Antena 3 Portugal', country: 'Portugal', region: 'Europe', city: 'Lisbon', lat: 38.7223, lng: -9.1393, language: 'Portuguese', tags: ['indie', 'alternative', 'rock'], bitrate: 128, url: 'https://streaming-live.rtp.pt/liveradio/antena380a/playlist.m3u8' },
+        { id: 'fb-39', name: 'En Lefko 87.7 Athens', country: 'Greece', region: 'Europe', city: 'Athens', lat: 37.9838, lng: 23.7275, language: 'Greek', tags: ['indie', 'electronic', 'chillout'], bitrate: 128, url: 'https://stream.radiojar.com/s2n753257tzuv' },
+        { id: 'fb-40', name: 'Radio 357 Warsaw', country: 'Poland', region: 'Europe', city: 'Warsaw', lat: 52.2297, lng: 21.0122, language: 'Polish', tags: ['rock', 'indie', 'talk'], bitrate: 128, url: 'https://stream.rcs.revma.com/ye5kghkgcm0uv' },
+
+        // South America
+        { id: 'fb-41', name: 'Novabrasil FM 89.7', country: 'Brazil', region: 'South America', city: 'São Paulo', lat: -23.5505, lng: -46.6333, language: 'Portuguese', tags: ['world', 'mpb', 'pop'], bitrate: 128, url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/NOVABRASIL_SP.mp3' },
+        { id: 'fb-42', name: 'Bossa Jazz Brasil', country: 'Brazil', region: 'South America', city: 'Rio de Janeiro', lat: -22.9068, lng: -43.1729, language: 'Portuguese', tags: ['jazz', 'bossa nova', 'chillout'], bitrate: 128, url: 'https://centova5.transmissaodigital.com:20104/stream' },
+        { id: 'fb-43', name: 'Radio Nacional Rock', country: 'Argentina', region: 'South America', city: 'Buenos Aires', lat: -34.6037, lng: -58.3816, language: 'Spanish', tags: ['rock', 'indie'], bitrate: 128, url: 'https://sa.mp3.icecast.magma.edge-access.net:7200/sc_rad39' },
+        { id: 'fb-44', name: 'Radio Futuro 88.9', country: 'Chile', region: 'South America', city: 'Santiago', lat: -33.4489, lng: -70.6693, language: 'Spanish', tags: ['rock', 'classic'], bitrate: 128, url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/FUTURO_SC' },
+        { id: 'fb-45', name: 'Radiónica Colombia', country: 'Colombia', region: 'South America', city: 'Bogotá', lat: 4.7110, lng: -74.0721, language: 'Spanish', tags: ['rock', 'indie', 'electronic'], bitrate: 128, url: 'https://shoutcast.rtvc.gov.co:8010/;' },
+
+        // Asia
+        { id: 'fb-46', name: 'J-Pop Sakura Nostalgic', country: 'Japan', region: 'Asia', city: 'Tokyo', lat: 35.6762, lng: 139.6503, language: 'Japanese', tags: ['pop', 'j-pop', 'anime'], bitrate: 128, url: 'https://cast1.torontocast.com:2170/;' },
+        { id: 'fb-47', name: 'Shonan Beach FM 78.9', country: 'Japan', region: 'Asia', city: 'Zushi', lat: 35.2956, lng: 139.5803, language: 'Japanese', tags: ['jazz', 'chillout', 'bossa nova'], bitrate: 128, url: 'https://shonanbeachfm.out.airtime.pro/shonanbeachfm_a' },
+        { id: 'fb-48', name: 'TBS eFM 101.3 Seoul', country: 'South Korea', region: 'Asia', city: 'Seoul', lat: 37.5665, lng: 126.9780, language: 'Korean', tags: ['pop', 'k-pop', 'news'], bitrate: 128, url: 'https://cdnfm.tbs.seoul.kr/tbs/_definst_/tbs_fm_web_360.smil/playlist.m3u8' },
+        { id: 'fb-49', name: 'Radio Mirchi Mumbai', country: 'India', region: 'Asia', city: 'Mumbai', lat: 19.0760, lng: 72.8777, language: 'Hindi', tags: ['pop', 'bollywood', 'world'], bitrate: 128, url: 'https://eu8.fastcast4u.com/proxy/clyedupq?mp=/1' },
+        { id: 'fb-50', name: 'Lush 99.5 Singapore', country: 'Singapore', region: 'Asia', city: 'Singapore', lat: 1.3521, lng: 103.8198, language: 'English', tags: ['chillout', 'electronic', 'lounge'], bitrate: 128, url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/CLASS95AAC.aac' },
+        { id: 'fb-51', name: 'Açık Radyo 95.0', country: 'Turkey', region: 'Asia', city: 'Istanbul', lat: 41.0082, lng: 28.9784, language: 'Turkish', tags: ['world', 'jazz', 'eclectic'], bitrate: 128, url: 'https://stream.34bit.net/ar64.mp3' },
+
+        // Africa
+        { id: 'fb-52', name: 'CapeTalk 567 AM', country: 'South Africa', region: 'Africa', city: 'Cape Town', lat: -33.9249, lng: 18.4241, language: 'English', tags: ['news', 'talk'], bitrate: 128, url: 'https://playerservices.streamtheworld.com/api/livestream-redirect/CAPE_TALK.mp3' },
+        { id: 'fb-53', name: 'Kaya FM 95.9', country: 'South Africa', region: 'Africa', city: 'Johannesburg', lat: -26.2041, lng: 28.0473, language: 'English', tags: ['soul', 'jazz', 'afrobeat'], bitrate: 128, url: 'https://edge.iono.fm/xice/82_medium.aac' },
+        { id: 'fb-54', name: 'Capital FM Kenya', country: 'Kenya', region: 'Africa', city: 'Nairobi', lat: -1.2921, lng: 36.8219, language: 'English', tags: ['pop', 'afrobeat', 'hip-hop'], bitrate: 128, url: 'https://atunwadigital.streamguys1.com/capitalfm' },
+        { id: 'fb-55', name: 'Hit Radio Morocco', country: 'Morocco', region: 'Africa', city: 'Rabat', lat: 34.0209, lng: -6.8416, language: 'Arabic', tags: ['pop', 'world', 'hip-hop'], bitrate: 128, url: 'https://hitradio-maroc.ice.infomaniak.ch/hitradio-maroc-128.mp3' },
+        { id: 'fb-56', name: 'Nogoum FM 100.6', country: 'Egypt', region: 'Africa', city: 'Cairo', lat: 30.0444, lng: 31.2357, language: 'Arabic', tags: ['pop', 'world'], bitrate: 128, url: 'https://audio.nrpstream.com/listen/nogoumfm/radio.mp3' },
+
+        // Oceania
+        { id: 'fb-57', name: 'ABC Triple J Sydney', country: 'Australia', region: 'Oceania', city: 'Sydney', lat: -33.8688, lng: 151.2093, language: 'English', tags: ['indie', 'alternative', 'rock'], bitrate: 128, url: 'https://live-radio01.mediahubaustralia.com/2TJW/mp3/' },
+        { id: 'fb-58', name: 'Double J Australia', country: 'Australia', region: 'Oceania', city: 'Melbourne', lat: -37.8136, lng: 144.9631, language: 'English', tags: ['indie', 'rock', 'eclectic'], bitrate: 128, url: 'https://live-radio01.mediahubaustralia.com/DJDW/mp3/' },
+        { id: 'fb-59', name: 'ABC Jazz Australia', country: 'Australia', region: 'Oceania', city: 'Brisbane', lat: -27.4705, lng: 153.0260, language: 'English', tags: ['jazz'], bitrate: 128, url: 'https://live-radio01.mediahubaustralia.com/JAZW/mp3/' },
+        { id: 'fb-60', name: 'RNZ National', country: 'New Zealand', region: 'Oceania', city: 'Wellington', lat: -41.2865, lng: 174.7762, language: 'English', tags: ['news', 'talk', 'world'], bitrate: 128, url: 'https://radionz-stream-01.rnz.co.nz/rnz_national_128.mp3' }
+      ];
+
+      // =========================================================================
+      // 2. COUNTRY LABELS DATASET (tier 1 = always visible, tier 2 = mid zoom, tier 3 = close)
+      // =========================================================================
+      const COUNTRY_LABELS = [
+        { name: 'United States', lat: 39.8, lng: -98.5, tier: 1 },
+        { name: 'Canada', lat: 56.1, lng: -106.3, tier: 1 },
+        { name: 'Mexico', lat: 23.6, lng: -102.5, tier: 1 },
+        { name: 'Brazil', lat: -14.2, lng: -51.9, tier: 1 },
+        { name: 'Argentina', lat: -38.4, lng: -63.6, tier: 1 },
+        { name: 'United Kingdom', lat: 54.5, lng: -3.4, tier: 1 },
+        { name: 'France', lat: 46.2, lng: 2.2, tier: 1 },
+        { name: 'Germany', lat: 51.1, lng: 10.4, tier: 1 },
+        { name: 'Spain', lat: 40.4, lng: -3.7, tier: 1 },
+        { name: 'Italy', lat: 41.8, lng: 12.5, tier: 1 },
+        { name: 'Russia', lat: 61.5, lng: 105.3, tier: 1 },
+        { name: 'China', lat: 35.8, lng: 104.1, tier: 1 },
+        { name: 'India', lat: 20.5, lng: 78.9, tier: 1 },
+        { name: 'Japan', lat: 36.2, lng: 138.2, tier: 1 },
+        { name: 'Australia', lat: -25.2, lng: 133.7, tier: 1 },
+        { name: 'South Africa', lat: -30.5, lng: 22.9, tier: 1 },
+        { name: 'Egypt', lat: 26.8, lng: 30.8, tier: 1 },
+        { name: 'Nigeria', lat: 9.0, lng: 8.6, tier: 1 },
+        { name: 'Saudi Arabia', lat: 23.8, lng: 45.0, tier: 1 },
+        { name: 'Indonesia', lat: -0.7, lng: 113.9, tier: 1 },
+        { name: 'Greenland', lat: 71.7, lng: -42.6, tier: 1 },
+        { name: 'Turkey', lat: 38.9, lng: 35.2, tier: 1 },
+        { name: 'Sweden', lat: 60.1, lng: 18.6, tier: 2 },
+        { name: 'Norway', lat: 60.4, lng: 8.4, tier: 2 },
+        { name: 'Finland', lat: 61.9, lng: 25.7, tier: 2 },
+        { name: 'Poland', lat: 51.9, lng: 19.1, tier: 2 },
+        { name: 'Ukraine', lat: 48.3, lng: 31.1, tier: 2 },
+        { name: 'Portugal', lat: 39.3, lng: -8.2, tier: 2 },
+        { name: 'Netherlands', lat: 52.1, lng: 5.2, tier: 2 },
+        { name: 'Switzerland', lat: 46.8, lng: 8.2, tier: 2 },
+        { name: 'Greece', lat: 39.0, lng: 21.8, tier: 2 },
+        { name: 'Iceland', lat: 64.9, lng: -19.0, tier: 2 },
+        { name: 'Colombia', lat: 4.5, lng: -74.2, tier: 2 },
+        { name: 'Peru', lat: -9.1, lng: -75.0, tier: 2 },
+        { name: 'Chile', lat: -35.6, lng: -71.5, tier: 2 },
+        { name: 'Venezuela', lat: 6.4, lng: -66.5, tier: 2 },
+        { name: 'Morocco', lat: 31.7, lng: -7.0, tier: 2 },
+        { name: 'Algeria', lat: 28.0, lng: 1.6, tier: 2 },
+        { name: 'Kenya', lat: -0.02, lng: 37.9, tier: 2 },
+        { name: 'Ethiopia', lat: 9.1, lng: 40.4, tier: 2 },
+        { name: 'DR Congo', lat: -4.0, lng: 21.7, tier: 2 },
+        { name: 'South Korea', lat: 35.9, lng: 127.7, tier: 2 },
+        { name: 'Thailand', lat: 15.8, lng: 100.9, tier: 2 },
+        { name: 'Vietnam', lat: 14.0, lng: 108.2, tier: 2 },
+        { name: 'Philippines', lat: 12.8, lng: 121.7, tier: 2 },
+        { name: 'Pakistan', lat: 30.3, lng: 69.3, tier: 2 },
+        { name: 'Iran', lat: 32.4, lng: 53.6, tier: 2 },
+        { name: 'Kazakhstan', lat: 48.0, lng: 66.9, tier: 2 },
+        { name: 'New Zealand', lat: -40.9, lng: 174.8, tier: 2 },
+        { name: 'Ireland', lat: 53.1, lng: -7.6, tier: 3 },
+        { name: 'Belgium', lat: 50.5, lng: 4.4, tier: 3 },
+        { name: 'Austria', lat: 47.5, lng: 14.5, tier: 3 },
+        { name: 'Czechia', lat: 49.8, lng: 15.4, tier: 3 },
+        { name: 'Romania', lat: 45.9, lng: 24.9, tier: 3 },
+        { name: 'Hungary', lat: 47.1, lng: 19.5, tier: 3 },
+        { name: 'Denmark', lat: 56.2, lng: 9.5, tier: 3 },
+        { name: 'Cuba', lat: 21.5, lng: -77.7, tier: 3 },
+        { name: 'Ecuador', lat: -1.8, lng: -78.1, tier: 3 },
+        { name: 'Bolivia', lat: -16.2, lng: -63.5, tier: 3 },
+        { name: 'Malaysia', lat: 4.2, lng: 101.9, tier: 3 },
+        { name: 'Taiwan', lat: 23.6, lng: 120.9, tier: 3 },
+        { name: 'Ghana', lat: 7.9, lng: -1.0, tier: 3 },
+        { name: 'Tanzania', lat: -6.3, lng: 34.8, tier: 3 },
+        { name: 'Madagascar', lat: -18.7, lng: 46.8, tier: 3 }
+      ];
+
+      // =========================================================================
+      // 3. APPLICATION STATE
+      // =========================================================================
+      const state = {
+        allStations: [...FALLBACK_STATIONS],
+        filteredStations: [...FALLBACK_STATIONS],
+        activeStation: null,
+        isPlaying: false,
+        showBorders: true,
+        solarLive: true,
+        solarMinutesUTC: 720,
+        bgMode: 'starry',
+        filters: {
+          search: '',
+          region: 'all',
+          country: 'all',
+          language: 'all',
+          genre: 'all'
+        },
+        playlist: loadPlaylist()
+      };
+
+      const QUICK_GENRES = ['all', 'jazz', 'electronic', 'rock', 'pop', 'classical', 'indie', 'ambient', 'chillout', 'hip-hop', 'world', 'news'];
+
+      // =========================================================================
+      // 4. UTILITIES (Toast, Clipboard, Region Inference, LatLng -> 3D)
+      // =========================================================================
+      let toastTimer = null;
+      function showToast(msg, duration = 2800) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.style.opacity = '0'; }, duration);
+      }
+
+      function copyToClipboard(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function latLngToVector3(lat, lng, radius = 1.0) {
+        const phi = (90 - lat) * (Math.PI / 180);
+        const theta = (lng + 180) * (Math.PI / 180);
+        const x = -radius * Math.sin(phi) * Math.cos(theta);
+        const z = radius * Math.sin(phi) * Math.sin(theta);
+        const y = radius * Math.cos(phi);
+        return new THREE.Vector3(x, y, z);
+      }
+
+      function inferRegion(lat, lng) {
+        if (lat >= 15 && lng >= -170 && lng <= -50) return 'North America';
+        if (lat < 15 && lat >= -60 && lng >= -95 && lng <= -30) return 'South America';
+        if (lat >= 35 && lng >= -25 && lng <= 45) return 'Europe';
+        if (lat < 35 && lat >= -40 && lng >= -20 && lng <= 55) return 'Africa';
+        if (lat <= -5 && lng >= 110 && lng <= 180) return 'Oceania';
+        if (lng > 45 && lng <= 180) return 'Asia';
+        return 'Europe';
+      }
+
+      function loadPlaylist() {
+        try {
+          return JSON.parse(localStorage.getItem('bmr_playlist_v1') || '[]');
+        } catch {
+          return [];
+        }
+      }
+
+      function savePlaylist() {
+        try {
+          localStorage.setItem('bmr_playlist_v1', JSON.stringify(state.playlist));
+        } catch (e) {
+          console.warn('Could not save playlist:', e);
+        }
+        renderPlaylist();
+      }
+
+      // =========================================================================
+      // 5. THREE.JS 3D EARTH, DAY/NIGHT SHADER, BORDERS, STARS, STATION DOTS
+      // =========================================================================
+      let scene, camera, renderer, controls;
+      let earthMesh, cloudMesh, atmoMesh, borderLines, starField, stationPoints, activeBeacon;
+      let earthUniforms, stationUniforms, starUniforms;
+      let cameraAnim = null;
+      const raycaster = new THREE.Raycaster();
+      raycaster.params.Points.threshold = 0.035;
+      const mouse = new THREE.Vector2(-99, -99);
+      let isPointerDragging = false;
+      let pointerDownPos = { x: 0, y: 0 };
+      const labelElements = [];
+
+      // Procedural Canvas Fallback Textures (guaranteed instant rich look)
+      function createProceduralEarthTextures() {
+        const w = 1024, h = 512;
+        const dayCanvas = document.createElement('canvas');
+        dayCanvas.width = w; dayCanvas.height = h;
+        const dctx = dayCanvas.getContext('2d');
+
+        // Deep ocean gradient
+        const grad = dctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#1e3a5f');
+        grad.addColorStop(0.2, '#0c3b6e');
+        grad.addColorStop(0.5, '#07487d');
+        grad.addColorStop(0.8, '#0c3b6e');
+        grad.addColorStop(1, '#1e3a5f');
+        dctx.fillStyle = grad;
+        dctx.fillRect(0, 0, w, h);
+
+        // Subtle procedural land texture patches
+        dctx.fillStyle = 'rgba(34, 110, 78, 0.35)';
+        for (let i = 0; i < 65; i++) {
+          const x = Math.random() * w;
+          const y = 70 + Math.random() * (h - 140);
+          dctx.beginPath();
+          dctx.ellipse(x, y, 25 + Math.random() * 60, 14 + Math.random() * 35, Math.random() * Math.PI, 0, Math.PI * 2);
+          dctx.fill();
+        }
+
+        const nightCanvas = document.createElement('canvas');
+        nightCanvas.width = w; nightCanvas.height = h;
+        const nctx = nightCanvas.getContext('2d');
+        nctx.fillStyle = '#030816';
+        nctx.fillRect(0, 0, w, h);
+
+        // Subtle golden city lights clusters
+        for (let i = 0; i < 900; i++) {
+          const x = Math.random() * w;
+          const y = 60 + Math.random() * (h - 120);
+          nctx.fillStyle = `rgba(255, 210, 125, ${0.15 + Math.random() * 0.55})`;
+          nctx.fillRect(x, y, 1.5, 1.5);
+        }
+
+        const dayTex = new THREE.CanvasTexture(dayCanvas);
+        const nightTex = new THREE.CanvasTexture(nightCanvas);
+        return { dayTex, nightTex };
+      }
+
+      function computeSunDirection(minutesUTC) {
+        const now = new Date();
+        const startOfYear = new Date(Date.UTC(now.getUTCFullYear(), 0, 0));
+        const dayOfYear = Math.floor((now - startOfYear) / 86400000);
+        // Solar declination in degrees
+        const declination = -23.44 * Math.cos((2 * Math.PI / 365) * (dayOfYear + 10));
+        // Subsolar longitude: at 12:00 UTC, sun is over 0° longitude; moves 15° west per hour
+        const hoursUTC = minutesUTC / 60;
+        let subsolarLng = (12 - hoursUTC) * 15;
+        if (subsolarLng > 180) subsolarLng -= 360;
+        if (subsolarLng < -180) subsolarLng += 360;
+        return latLngToVector3(declination, subsolarLng, 1.0).normalize();
+      }
+
+      function initThreeGlobe() {
+        const container = document.getElementById('globe-container');
+        scene = new THREE.Scene();
+
+        camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0.85, 2.95);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        container.appendChild(renderer.domElement);
+
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.enablePan = false;
+        controls.minDistance = 1.32;
+        controls.maxDistance = 5.2;
+        controls.rotateSpeed = 0.55;
+        controls.zoomSpeed = 0.8;
+
+        // Cancel auto-spin animation if user drags
+        controls.addEventListener('start', () => { cameraAnim = null; });
+
+        // 1. Starry Night Sky Field
+        createStarfield();
+
+        // 2. Earth with Real-Time Day/Night Custom GLSL Shader
+        const { dayTex, nightTex } = createProceduralEarthTextures();
+        const now = new Date();
+        state.solarMinutesUTC = now.getUTCHours() * 60 + now.getUTCMinutes();
+        updateSolarUI();
+
+        earthUniforms = {
+          uDayTex: { value: dayTex },
+          uNightTex: { value: nightTex },
+          uSunDir: { value: computeSunDirection(state.solarMinutesUTC) }
+        };
+
+        const earthGeo = new THREE.SphereGeometry(1, 72, 72);
+        const earthMat = new THREE.ShaderMaterial({
+          uniforms: earthUniforms,
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vNormalWorld;
+            varying vec3 vPosWorld;
+            void main() {
+              vUv = uv;
+              vec4 worldPos = modelMatrix * vec4(position, 1.0);
+              vPosWorld = worldPos.xyz;
+              vNormalWorld = normalize(mat3(modelMatrix) * normal);
+              gl_Position = projectionMatrix * viewMatrix * worldPos;
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uDayTex;
+            uniform sampler2D uNightTex;
+            uniform vec3 uSunDir;
+            varying vec2 vUv;
+            varying vec3 vNormalWorld;
+            varying vec3 vPosWorld;
+
+            void main() {
+              vec3 N = normalize(vNormalWorld);
+              vec3 L = normalize(uSunDir);
+              vec3 V = normalize(cameraPosition - vPosWorld);
+
+              float ndotl = dot(N, L);
+              float dayFactor = smoothstep(-0.18, 0.22, ndotl);
+
+              vec3 dayCol = texture2D(uDayTex, vUv).rgb;
+              vec3 nightCol = texture2D(uNightTex, vUv).rgb;
+
+              // Boost daytime vibrancy & ocean specular highlight
+              float diffuse = max(ndotl, 0.0);
+              vec3 H = normalize(L + V);
+              float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.24 * dayFactor;
+              vec3 litDay = dayCol * (0.28 + 0.92 * diffuse) + vec3(0.45, 0.75, 1.0) * spec;
+
+              // Night side: deep navy ambient + warm city lights
+              vec3 litNight = nightCol * 1.45 + vec3(0.015, 0.032, 0.075);
+
+              // Subtle golden-orange twilight band along terminator
+              float twilight = exp(-pow(ndotl * 6.5, 2.0)) * 0.22;
+              vec3 twilightTint = vec3(1.0, 0.45, 0.18) * twilight;
+
+              // Atmospheric Fresnel rim glow
+              float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+              vec3 rim = vec3(0.22, 0.65, 1.0) * fresnel * (0.35 + 0.55 * dayFactor);
+
+              vec3 finalColor = mix(litNight, litDay, dayFactor) + twilightTint + rim;
+              gl_FragColor = vec4(finalColor, 1.0);
+            }
+          `
+        });
+
+        earthMesh = new THREE.Mesh(earthGeo, earthMat);
+        scene.add(earthMesh);
+
+        // Load high-res NASA Blue Marble Day & Night textures
+        const texLoader = new THREE.TextureLoader();
+        texLoader.setCrossOrigin('anonymous');
+        texLoader.load(
+          'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg',
+          (tex) => { tex.anisotropy = 8; earthUniforms.uDayTex.value = tex; }
+        );
+        texLoader.load(
+          'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg',
+          (tex) => { tex.anisotropy = 8; earthUniforms.uNightTex.value = tex; }
+        );
+
+        // 3. Translucent Drifting Cloud Sphere
+        const cloudGeo = new THREE.SphereGeometry(1.009, 64, 64);
+        const cloudMat = new THREE.MeshBasicMaterial({
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+        scene.add(cloudMesh);
+        texLoader.load(
+          'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-clouds.png',
+          (tex) => { cloudMat.map = tex; cloudMat.needsUpdate = true; },
+          undefined,
+          () => { cloudMesh.visible = false; }
+        );
+
+        // 4. Outer Atmospheric Halo
+        const atmoGeo = new THREE.SphereGeometry(1.065, 64, 64);
+        const atmoMat = new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          vertexShader: `
+            varying vec3 vNormal;
+            void main() {
+              vNormal = normalize(normalMatrix * normal);
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            varying vec3 vNormal;
+            void main() {
+              float intensity = pow(0.62 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.2);
+              gl_FragColor = vec4(0.18, 0.62, 1.0, 1.0) * intensity * 0.85;
+            }
+          `
+        });
+        atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+        scene.add(atmoMesh);
+
+        // 5. Active Station Pulsing Beacon Ring
+        const beaconGeo = new THREE.RingGeometry(0.016, 0.026, 32);
+        const beaconMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthTest: false
+        });
+        activeBeacon = new THREE.Mesh(beaconGeo, beaconMat);
+        activeBeacon.visible = false;
+        scene.add(activeBeacon);
+
+        // 6. Load Luminous Country Borders (TopoJSON)
+        loadCountryBorders();
+
+        // 7. Create Projected Country Name DOM Labels
+        initCountryLabels();
+
+        // 8. Build Initial Glowing Station Dots
+        rebuildStationDots();
+
+        // Pointer Events for Hover & Click on Station Dots
+        const dom = renderer.domElement;
+        dom.addEventListener('pointerdown', (e) => {
+          isPointerDragging = false;
+          pointerDownPos = { x: e.clientX, y: e.clientY };
+        });
+        dom.addEventListener('pointermove', (e) => {
+          if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5) {
+            isPointerDragging = true;
+          }
+          mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+          mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+          handleStationHover(e.clientX, e.clientY);
+        });
+        dom.addEventListener('pointerup', (e) => {
+          if (!isPointerDragging) {
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            handleStationClick();
+          }
+        });
+
+        window.addEventListener('resize', onWindowResize);
+      }
+
+      function createStarfield() {
+        const count = 2400;
+        const positions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+        const sizes = new Float32Array(count);
+        const phases = new Float32Array(count);
+
+        const palette = [
+          new THREE.Color('#ffffff'),
+          new THREE.Color('#bae6fd'),
+          new THREE.Color('#e0e7ff'),
+          new THREE.Color('#fef3c7')
+        ];
+
+        for (let i = 0; i < count; i++) {
+          const r = 18 + Math.random() * 28;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+          positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+          positions[i * 3 + 2] = r * Math.cos(phi);
+
+          const c = palette[Math.floor(Math.random() * palette.length)];
+          colors[i * 3] = c.r;
+          colors[i * 3 + 1] = c.g;
+          colors[i * 3 + 2] = c.b;
+
+          sizes[i] = 1.2 + Math.random() * 2.8;
+          phases[i] = Math.random() * Math.PI * 2;
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+
+        starUniforms = { uTime: { value: 0 } };
+        const mat = new THREE.ShaderMaterial({
+          uniforms: starUniforms,
+          transparent: true,
+          depthWrite: false,
+          vertexColors: true,
+          vertexShader: `
+            attribute float aSize;
+            attribute float aPhase;
+            uniform float uTime;
+            varying vec3 vColor;
+            varying float vAlpha;
+            void main() {
+              vColor = color;
+              vAlpha = 0.55 + 0.45 * sin(uTime * 1.4 + aPhase);
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              gl_PointSize = aSize * (22.0 / -mvPos.z);
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            varying vec3 vColor;
+            varying float vAlpha;
+            void main() {
+              float d = length(gl_PointCoord - vec2(0.5));
+              if (d > 0.5) discard;
+              float glow = smoothstep(0.5, 0.0, d);
+              gl_FragColor = vec4(vColor, glow * vAlpha);
+            }
+          `
+        });
+
+        starField = new THREE.Points(geo, mat);
+        scene.add(starField);
+      }
+
+      async function loadCountryBorders() {
+        try {
+          const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+          if (!res.ok) return;
+          const world = await res.json();
+          const countries = topojson.feature(world, world.objects.countries);
+
+          const vertices = [];
+          const R = 1.004;
+
+          function addRing(coords) {
+            for (let i = 0; i < coords.length - 1; i++) {
+              const p1 = latLngToVector3(coords[i][1], coords[i][0], R);
+              const p2 = latLngToVector3(coords[i + 1][1], coords[i + 1][0], R);
+              vertices.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+            }
+          }
+
+          countries.features.forEach((f) => {
+            const geom = f.geometry;
+            if (!geom) return;
+            if (geom.type === 'Polygon') {
+              geom.coordinates.forEach(addRing);
+            } else if (geom.type === 'MultiPolygon') {
+              geom.coordinates.forEach((poly) => poly.forEach(addRing));
+            }
+          });
+
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+          const mat = new THREE.LineBasicMaterial({
+            color: 0x7dd3fc,
+            transparent: true,
+            opacity: 0.42
+          });
+          borderLines = new THREE.LineSegments(geo, mat);
+          borderLines.visible = state.showBorders;
+          scene.add(borderLines);
+        } catch (err) {
+          console.warn('Country borders fetch skipped:', err);
+        }
+      }
+
+      function initCountryLabels() {
+        const layer = document.getElementById('country-labels-layer');
+        layer.innerHTML = '';
+        COUNTRY_LABELS.forEach((c) => {
+          const el = document.createElement('div');
+          el.className = 'country-label';
+          el.textContent = c.name;
+          layer.appendChild(el);
+          labelElements.push({
+            el,
+            tier: c.tier,
+            pos3D: latLngToVector3(c.lat, c.lng, 1.012)
+          });
+        });
+      }
+
+      function updateCountryLabels() {
+        if (!state.showBorders) {
+          labelElements.forEach((item) => { item.el.style.opacity = '0'; });
+          return;
+        }
+        const camDist = camera.position.length();
+        const camDir = camera.position.clone().normalize();
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        for (let i = 0; i < labelElements.length; i++) {
+          const item = labelElements[i];
+          // Zoom decluttering
+          if (item.tier === 3 && camDist > 2.2) { item.el.style.opacity = '0'; continue; }
+          if (item.tier === 2 && camDist > 3.1) { item.el.style.opacity = '0'; continue; }
+
+          // Front hemisphere culling
+          const dot = item.pos3D.clone().normalize().dot(camDir);
+          if (dot < 0.22) {
+            item.el.style.opacity = '0';
+            continue;
+          }
+
+          const proj = item.pos3D.clone().project(camera);
+          const x = (proj.x * 0.5 + 0.5) * w;
+          const y = (-proj.y * 0.5 + 0.5) * h;
+
+          item.el.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0)`;
+          item.el.style.opacity = Math.min(1, (dot - 0.22) * 2.4).toFixed(2);
+        }
+      }
+
+      function rebuildStationDots() {
+        if (stationPoints) {
+          scene.remove(stationPoints);
+          stationPoints.geometry.dispose();
+          stationPoints.material.dispose();
+        }
+
+        const list = state.filteredStations;
+        const count = list.length;
+        const positions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+        const phases = new Float32Array(count);
+
+        const cCyan = new THREE.Color('#38bdf8');
+        const cEmerald = new THREE.Color('#34d399');
+        const cAmber = new THREE.Color('#fbbf24');
+
+        for (let i = 0; i < count; i++) {
+          const s = list[i];
+          const v = latLngToVector3(s.lat, s.lng, 1.011);
+          positions[i * 3] = v.x;
+          positions[i * 3 + 1] = v.y;
+          positions[i * 3 + 2] = v.z;
+
+          const col = i % 5 === 0 ? cAmber : (i % 3 === 0 ? cEmerald : cCyan);
+          colors[i * 3] = col.r;
+          colors[i * 3 + 1] = col.g;
+          colors[i * 3 + 2] = col.b;
+          phases[i] = Math.random() * Math.PI * 2;
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+
+        stationUniforms = { uTime: { value: 0 } };
+        const mat = new THREE.ShaderMaterial({
+          uniforms: stationUniforms,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexColors: true,
+          vertexShader: `
+            attribute float aPhase;
+            uniform float uTime;
+            varying vec3 vColor;
+            varying float vPulse;
+            void main() {
+              vColor = color;
+              vPulse = 0.78 + 0.22 * sin(uTime * 2.6 + aPhase);
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              gl_PointSize = (18.0 * vPulse) / max(0.8, -mvPos.z);
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            varying vec3 vColor;
+            varying float vPulse;
+            void main() {
+              float d = length(gl_PointCoord - vec2(0.5));
+              if (d > 0.5) discard;
+              float core = smoothstep(0.22, 0.0, d);
+              float halo = smoothstep(0.5, 0.05, d) * 0.75;
+              vec3 col = mix(vColor, vec3(1.0), core * 0.7);
+              gl_FragColor = vec4(col, (core + halo) * vPulse);
+            }
+          `
+        });
+
+        stationPoints = new THREE.Points(geo, mat);
+        scene.add(stationPoints);
+      }
+
+      function pickStationUnderCursor() {
+        if (!stationPoints || !state.filteredStations.length) return null;
+        raycaster.setFromCamera(mouse, camera);
+        const intersects = raycaster.intersectObject(stationPoints);
+        if (!intersects.length) return null;
+
+        // Ensure picked point is on front hemisphere
+        const camDir = camera.position.clone().normalize();
+        for (let i = 0; i < intersects.length; i++) {
+          const idx = intersects[i].index;
+          const s = state.filteredStations[idx];
+          if (!s) continue;
+          const p = latLngToVector3(s.lat, s.lng, 1.0);
+          if (p.dot(camDir) > 0.1) return s;
+        }
+        return null;
+      }
+
+      function handleStationHover(clientX, clientY) {
+        const tooltip = document.getElementById('station-tooltip');
+        const station = pickStationUnderCursor();
+        if (station) {
+          document.getElementById('tooltip-name').textContent = station.name;
+          document.getElementById('tooltip-loc').textContent = `${station.city ? station.city + ', ' : ''}${station.country}`;
+          tooltip.style.left = `${clientX}px`;
+          tooltip.style.top = `${clientY}px`;
+          tooltip.style.opacity = '1';
+          renderer.domElement.style.cursor = 'pointer';
+        } else {
+          tooltip.style.opacity = '0';
+          renderer.domElement.style.cursor = 'grab';
+        }
+      }
+
+      function handleStationClick() {
+        const station = pickStationUnderCursor();
+        if (station) {
+          selectAndPlayStation(station);
+        }
+      }
+
+      // Smoothly spin globe to center on station
+      function flyToLatLng(lat, lng, targetDist = 2.15) {
+        const startPos = camera.position.clone();
+        const startDir = startPos.clone().normalize();
+        const startDist = startPos.length();
+        const endDir = latLngToVector3(lat, lng, 1.0).normalize();
+
+        cameraAnim = {
+          startTime: performance.now(),
+          duration: 1150,
+          startDir,
+          endDir,
+          startDist,
+          endDist: Math.min(Math.max(targetDist, 1.65), 2.55)
+        };
+      }
+
+      function updateActiveBeacon(station) {
+        if (!station || !activeBeacon) return;
+        const pos = latLngToVector3(station.lat, station.lng, 1.015);
+        activeBeacon.position.copy(pos);
+        activeBeacon.lookAt(pos.clone().multiplyScalar(2));
+        activeBeacon.visible = true;
+      }
+
+      function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const t = now * 0.001;
+
+        if (cloudMesh) cloudMesh.rotation.y += 0.00018;
+        if (starUniforms) starUniforms.uTime.value = t;
+        if (stationUniforms) stationUniforms.uTime.value = t;
+
+        if (activeBeacon && activeBeacon.visible) {
+          const s = 1.0 + 0.55 * ((t * 1.4) % 1.0);
+          activeBeacon.scale.set(s, s, 1);
+          activeBeacon.material.opacity = 1.0 - ((t * 1.4) % 1.0);
+        }
+
+        // Smooth Spherical Camera Spin-to-Center
+        if (cameraAnim) {
+          const elapsed = now - cameraAnim.startTime;
+          const p = Math.min(1, elapsed / cameraAnim.duration);
+          // Ease out cubic
+          const ease = 1 - Math.pow(1 - p, 3);
+          const dir = new THREE.Vector3().lerpVectors(cameraAnim.startDir, cameraAnim.endDir, ease).normalize();
+          const dist = cameraAnim.startDist + (cameraAnim.endDist - cameraAnim.startDist) * ease;
+          camera.position.copy(dir.multiplyScalar(dist));
+          camera.lookAt(0, 0, 0);
+          if (p >= 1) cameraAnim = null;
+        }
+
+        controls.update();
+        updateCountryLabels();
+        renderer.render(scene, camera);
+      }
+
+      // =========================================================================
+      // 6. RADIO BROWSER API LOADER (WITH MIRROR FAILOVER)
+      // =========================================================================
+      async function fetchRadioBrowserStations() {
+        const mirrors = [
+          'https://de1.api.radio-browser.info',
+          'https://nl1.api.radio-browser.info',
+          'https://at1.api.radio-browser.info',
+          'https://all.api.radio-browser.info'
+        ];
+        const query = '/json/stations/search?has_geo_info=true&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=1800';
+
+        for (const base of mirrors) {
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 7000);
+            const res = await fetch(base + query, { signal: controller.signal });
+            clearTimeout(timer);
+            if (!res.ok) continue;
+            const raw = await res.json();
+            if (!Array.isArray(raw) || raw.length < 50) continue;
+
+            const parsed = [];
+            const seenUrls = new Set(FALLBACK_STATIONS.map((s) => s.url));
+
+            for (let i = 0; i < raw.length; i++) {
+              const r = raw[i];
+              const url = r.url_resolved || r.url;
+              const lat = parseFloat(r.geo_lat);
+              const lng = parseFloat(r.geo_long);
+              if (!url || !url.startsWith('https://') || isNaN(lat) || isNaN(lng)) continue;
+              if (lat === 0 && lng === 0) continue;
+              if (seenUrls.has(url)) continue;
+              seenUrls.add(url);
+
+              const tags = (r.tags || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).slice(0, 4);
+              const lang = (r.language || 'Unknown').split(',')[0].trim();
+              const cleanLang = lang ? lang.charAt(0).toUpperCase() + lang.slice(1) : 'Unknown';
+
+              parsed.push({
+                id: r.stationuuid || `rb-${i}`,
+                name: (r.name || 'Live Radio').trim(),
+                country: (r.country || 'International').trim(),
+                region: inferRegion(lat, lng),
+                city: (r.state || '').trim(),
+                lat,
+                lng,
+                language: cleanLang,
+                tags: tags.length ? tags : ['music'],
+                bitrate: r.bitrate || 128,
+                url
+              });
+            }
+
+            state.allStations = [...FALLBACK_STATIONS, ...parsed];
+            populateFilterDropdowns();
+            applyFilters();
+            showToast(`Loaded ${state.allStations.length.toLocaleString()} live global stations`);
+            return;
+          } catch (err) {
+            // Try next mirror
+          }
+        }
+      }
+
+      // =========================================================================
+      // 7. FILTERING & SIDEBAR UI
+      // =========================================================================
+      function populateFilterDropdowns() {
+        const countries = {};
+        const languages = {};
+        const genres = {};
+
+        state.allStations.forEach((s) => {
+          countries[s.country] = (countries[s.country] || 0) + 1;
+          if (s.language && s.language !== 'Unknown') {
+            languages[s.language] = (languages[s.language] || 0) + 1;
+          }
+          s.tags.forEach((t) => {
+            if (t.length > 2 && t.length < 20) genres[t] = (genres[t] || 0) + 1;
+          });
+        });
+
+        const countrySel = document.getElementById('filter-country');
+        const curCountry = countrySel.value;
+        countrySel.innerHTML = '<option value="all">All Countries</option>';
+        Object.entries(countries)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 120)
+          .forEach(([c, count]) => {
+            const opt = document.createElement('option');
+            opt.value = c;
+            opt.textContent = `${c} (${count})`;
+            countrySel.appendChild(opt);
+          });
+        countrySel.value = curCountry;
+
+        const langSel = document.getElementById('filter-language');
+        const curLang = langSel.value;
+        langSel.innerHTML = '<option value="all">All Languages</option>';
+        Object.entries(languages)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 60)
+          .forEach(([l, count]) => {
+            const opt = document.createElement('option');
+            opt.value = l;
+            opt.textContent = `${l} (${count})`;
+            langSel.appendChild(opt);
+          });
+        langSel.value = curLang;
+
+        const genreSel = document.getElementById('filter-genre');
+        const curGenre = genreSel.value;
+        genreSel.innerHTML = '<option value="all">All Genres</option>';
+        Object.entries(genres)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 60)
+          .forEach(([g, count]) => {
+            const opt = document.createElement('option');
+            opt.value = g;
+            opt.textContent = `${g.charAt(0).toUpperCase() + g.slice(1)} (${count})`;
+            genreSel.appendChild(opt);
+          });
+        genreSel.value = curGenre;
+      }
+
+      function renderGenreChips() {
+        const wrap = document.getElementById('genre-chips');
+        wrap.innerHTML = '';
+        QUICK_GENRES.forEach((g) => {
+          const active = state.filters.genre === g;
+          const btn = document.createElement('button');
+          btn.className = `shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium transition ${
+            active
+              ? 'bg-sky-500 text-slate-950 font-semibold'
+              : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+          }`;
+          btn.textContent = g === 'all' ? 'All' : g.charAt(0).toUpperCase() + g.slice(1);
+          btn.addEventListener('click', () => {
+            state.filters.genre = g;
+            document.getElementById('filter-genre').value = g;
+            renderGenreChips();
+            applyFilters();
+          });
+          wrap.appendChild(btn);
+        });
+      }
+
+      function applyFilters() {
+        const q = state.filters.search.toLowerCase().trim();
+        const { region, country, language, genre } = state.filters;
+
+        state.filteredStations = state.allStations.filter((s) => {
+          if (region !== 'all' && s.region !== region) return false;
+          if (country !== 'all' && s.country !== country) return false;
+          if (language !== 'all' && s.language !== language) return false;
+          if (genre !== 'all' && !s.tags.some((t) => t.includes(genre))) return false;
+          if (q) {
+            const hay = `${s.name} ${s.country} ${s.city} ${s.language} ${s.tags.join(' ')}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const countStr = `${state.filteredStations.length.toLocaleString()} stations on globe`;
+        document.getElementById('filtered-count-text').textContent = countStr;
+        document.getElementById('header-station-count').textContent = `${state.filteredStations.length.toLocaleString()} live stations`;
+
+        rebuildStationDots();
+        renderStationList();
+      }
+
+      function renderStationList() {
+        const listEl = document.getElementById('station-list');
+        listEl.innerHTML = '';
+
+        const subset = state.filteredStations.slice(0, 120);
+        if (!subset.length) {
+          listEl.innerHTML = '<div class="p-6 text-center text-xs text-slate-400">No stations match these filters. Try resetting filters.</div>';
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        subset.forEach((s) => {
+          const isActive = state.activeStation && state.activeStation.id === s.id;
+          const btn = document.createElement('button');
+          btn.className = `w-full text-left px-3 py-2 rounded-xl transition flex items-center justify-between gap-2 ${
+            isActive
+              ? 'bg-sky-500/25 border border-sky-400/50'
+              : 'hover:bg-slate-800/70 border border-transparent'
+          }`;
+          btn.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-white truncate">${escapeHtml(s.name)}</div>
+              <div class="text-[10px] text-slate-400 truncate">${escapeHtml(s.city ? s.city + ', ' : '')}${escapeHtml(s.country)} • ${escapeHtml(s.tags.slice(0, 2).join(', '))}</div>
+            </div>
+            <span class="w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-sky-400 animate-ping' : 'bg-sky-500/50'}"></span>
+          `;
+          btn.addEventListener('click', () => selectAndPlayStation(s));
+          frag.appendChild(btn);
+        });
+        listEl.appendChild(frag);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, (m) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+      }
+
+      // =========================================================================
+      // 8. AUDIO PLAYER & RANDOM STATION SELECTOR
+      // =========================================================================
+      const audioEl = document.getElementById('radio-audio');
+      audioEl.volume = 0.85;
+
+      function selectAndPlayStation(station) {
+        if (!station) return;
+        state.activeStation = station;
+        flyToLatLng(station.lat, station.lng);
+        updateActiveBeacon(station);
+        renderStationList();
+
+        document.getElementById('player-station-name').textContent = station.name;
+        document.getElementById('player-station-meta').textContent = `${station.city ? station.city + ', ' : ''}${station.country} • ${station.tags.slice(0, 3).join(', ')} • ${station.bitrate}kbps`;
+        document.getElementById('player-live-badge').classList.remove('hidden');
+
+        audioEl.src = station.url;
+        audioEl.play()
+          .then(() => {
+            setPlayingUI(true);
+          })
+          .catch(() => {
+            setPlayingUI(false);
+            showToast('Stream unavailable or blocked — try Next or Random');
+          });
+      }
+
+      function setPlayingUI(playing) {
+        state.isPlaying = playing;
+        document.getElementById('icon-play').classList.toggle('hidden', playing);
+        document.getElementById('icon-pause').classList.toggle('hidden', !playing);
+        document.getElementById('eq-visualizer').classList.toggle('eq-paused', !playing);
+      }
+
+      audioEl.addEventListener('error', () => {
+        if (state.activeStation) {
+          setPlayingUI(false);
+          showToast('Stream dropped — click Random Station to tune elsewhere');
+        }
+      });
+
+      function playRandomStation() {
+        const pool = state.filteredStations.length ? state.filteredStations : state.allStations;
+        if (!pool.length) return;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        selectAndPlayStation(pick);
+      }
+
+      function stepStation(delta) {
+        const pool = state.filteredStations.length ? state.filteredStations : state.allStations;
+        if (!pool.length) return;
+        const idx = state.activeStation ? pool.findIndex((s) => s.id === state.activeStation.id) : -1;
+        const nextIdx = (idx + delta + pool.length) % pool.length;
+        selectAndPlayStation(pool[nextIdx]);
+      }
+
+      // =========================================================================
+      // 9. SONG IDENTIFICATION ENGINE (Live Metadata + 6s Mic/AudD + Fallback)
+      // =========================================================================
+      async function openIdentifyModal() {
+        const modal = document.getElementById('identify-modal');
+        modal.classList.remove('hidden');
+        document.getElementById('id-song-title').value = '';
+        document.getElementById('id-song-artist').value = '';
+
+        const st = state.activeStation;
+        const googleLink = document.getElementById('id-google-lookup');
+        googleLink.href = st
+          ? `https://www.google.com/search?q=${encodeURIComponent(st.name + ' now playing playlist')}`
+          : 'https://www.google.com/search?q=identify+song';
+
+        if (!st) {
+          document.getElementById('identify-status-text').textContent = 'Tune into a radio station first, or enter a song manually below.';
+          return;
+        }
+
+        document.getElementById('identify-status-text').textContent = `Checking live now-playing feed for ${st.name}...`;
+
+        // Layer 1: Live Now-Playing Metadata APIs (SomaFM, Radio Paradise, FIP)
+        const meta = await fetchLiveStationMetadata(st);
+        if (meta && meta.title) {
+          document.getElementById('id-song-title').value = meta.title;
+          document.getElementById('id-song-artist').value = meta.artist || '';
+          document.getElementById('identify-status-text').textContent = '✓ Identified from live station broadcast metadata!';
+        } else {
+          document.getElementById('identify-status-text').textContent = 'Station hides stream metadata. Click "🎙 Listen (6s)" to fingerprint audio or confirm below.';
+        }
+      }
+
+      async function fetchLiveStationMetadata(st) {
+        try {
+          // SomaFM live JSON
+          if (st.somafm) {
+            const res = await fetch(`https://somafm.com/songs/${st.somafm}.json`);
+            if (res.ok) {
+              const data = await res.json();
+              if (data.songs && data.songs[0]) {
+                return { title: data.songs[0].title, artist: data.songs[0].artist };
+              }
+            }
+          }
+          // Radio Paradise live JSON
+          if (typeof st.rpChan === 'number') {
+            const res = await fetch(`https://api.radioparadise.com/api/now_playing?chan=${st.rpChan}`);
+            if (res.ok) {
+              const data = await res.json();
+              if (data.title) return { title: data.title, artist: data.artist };
+            }
+          }
+          // FIP Radio France live JSON
+          if (st.fip) {
+            const res = await fetch('https://www.radiofrance.fr/api/v2.0/stations/fip/webradios/fip/live');
+            if (res.ok) {
+              const data = await res.json();
+              const song = data?.now?.firstLine?.title;
+              const artist = data?.now?.secondLine?.title;
+              if (song) return { title: song, artist };
+            }
+          }
+        } catch (e) {
+          // CORS or network fallback
+        }
+        return null;
+      }
+
+      async function listenWithMicAndAudD() {
+        const statusEl = document.getElementById('identify-status-text');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          statusEl.textContent = 'Microphone capture is not supported in this browser. Enter song details manually.';
+          return;
+        }
+        try {
+          statusEl.textContent = '🎙 Listening for 6 seconds... hold speakers near mic';
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const recorder = new MediaRecorder(stream);
+          const chunks = [];
+          recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+
+          recorder.onstop = async () => {
+            stream.getTracks().forEach((t) => t.stop());
+            statusEl.textContent = 'Analyzing audio fingerprint with AudD...';
+            const blob = new Blob(chunks, { type: 'audio/webm' });
+            const fd = new FormData();
+            const token = document.getElementById('audd-api-token').value.trim() || 'test';
+            fd.append('api_token', token);
+            fd.append('file', blob, 'clip.webm');
+
+            try {
+              const res = await fetch('https://api.audd.io/', { method: 'POST', body: fd });
+              const data = await res.json();
+              if (data.status === 'success' && data.result) {
+                document.getElementById('id-song-title').value = data.result.title || '';
+                document.getElementById('id-song-artist').value = data.result.artist || '';
+                statusEl.textContent = '✓ Match found via AudD Audio Recognition!';
+              } else {
+                statusEl.textContent = 'No fingerprint match found. You can edit & save the song manually below.';
+              }
+            } catch {
+              statusEl.textContent = 'Could not reach AudD API. Confirm song title & artist manually below.';
+            }
+          };
+
+          recorder.start();
+          setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, 6000);
+        } catch {
+          statusEl.textContent = 'Microphone permission denied. Confirm song details manually below.';
+        }
+      }
+
+      // =========================================================================
+      // 10. SAVED PLAYLIST & STREAMING INTEGRATIONS (YouTube, Spotify, CSV, M3U)
+      // =========================================================================
+      function renderPlaylist() {
+        const badge = document.getElementById('playlist-count-badge');
+        badge.textContent = state.playlist.length;
+
+        const container = document.getElementById('playlist-items');
+        container.innerHTML = '';
+
+        if (!state.playlist.length) {
+          container.innerHTML = `
+            <div class="p-6 text-center space-y-2">
+              <div class="text-2xl opacity-50">♫</div>
+              <div class="text-xs text-slate-300 font-medium">Your playlist is empty</div>
+              <div class="text-[11px] text-slate-400">Click "Identify Song" while listening to any radio station to save tracks here.</div>
+            </div>`;
+          return;
+        }
+
+        state.playlist.forEach((item, idx) => {
+          const q = encodeURIComponent(`${item.artist} ${item.title}`.trim());
+          const card = document.createElement('div');
+          card.className = 'p-3 rounded-xl bg-slate-900/70 border border-slate-700/60 space-y-2';
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-white truncate">${escapeHtml(item.title)}</div>
+                <div class="text-[11px] text-sky-300 truncate">${escapeHtml(item.artist || 'Unknown Artist')}</div>
+                <div class="text-[10px] text-slate-400 truncate mt-0.5">${escapeHtml(item.station || 'BlueMarbleRadio')} • ${escapeHtml(item.country || 'World')}</div>
+              </div>
+              <button data-del="${idx}" class="text-slate-500 hover:text-rose-400 p-1 text-xs" title="Remove">✕</button>
+            </div>
+            <div class="flex items-center gap-1.5 pt-1 text-[10px]">
+              <a href="https://music.youtube.com/search?q=${q}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-rose-500/20 text-rose-200 hover:bg-rose-500/35 transition">YouTube</a>
+              <a href="https://open.spotify.com/search/${q}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35 transition">Spotify</a>
+              <a href="https://music.apple.com/search?term=${q}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-pink-500/20 text-pink-200 hover:bg-pink-500/35 transition">Apple Music</a>
+            </div>
+          `;
+          card.querySelector('[data-del]').addEventListener('click', () => {
+            state.playlist.splice(idx, 1);
+            savePlaylist();
+          });
+          container.appendChild(card);
+        });
+      }
+
+      function downloadFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      // =========================================================================
+      // 11. SOLAR TIME & BACKGROUND SWITCHER
+      // =========================================================================
+      function updateSolarUI() {
+        const h = Math.floor(state.solarMinutesUTC / 60) % 24;
+        const m = Math.floor(state.solarMinutesUTC % 60);
+        document.getElementById('solar-time-label').textContent =
+          `UTC ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        document.getElementById('solar-scrubber').value = state.solarMinutesUTC;
+        if (earthUniforms) {
+          earthUniforms.uSunDir.value.copy(computeSunDirection(state.solarMinutesUTC));
+        }
+      }
+
+      setInterval(() => {
+        if (state.solarLive) {
+          const now = new Date();
+          state.solarMinutesUTC = now.getUTCHours() * 60 + now.getUTCMinutes();
+          updateSolarUI();
+        }
+      }, 30000);
+
+      const BG_PRESETS = {
+        starry: {
+          css: 'radial-gradient(ellipse at 25% 20%, rgba(14, 42, 92, 0.45) 0%, transparent 55%), radial-gradient(ellipse at 80% 80%, rgba(45, 20, 88, 0.35) 0%, transparent 50%), #02050e',
+          stars: true
+        },
+        obsidian: { css: '#05070c', stars: false },
+        sapphire: { css: 'radial-gradient(circle at 50% 35%, #172554 0%, #020617 100%)', stars: false },
+        violet: { css: 'radial-gradient(circle at 50% 35%, #3b0764 0%, #090314 100%)', stars: false },
+        emerald: { css: 'radial-gradient(circle at 50% 35%, #064e3b 0%, #02120e 100%)', stars: false },
+        amber: { css: 'radial-gradient(circle at 50% 35%, #78350f 0%, #140802 100%)', stars: false },
+        slate: { css: 'linear-gradient(160deg, #334155 0%, #0f172a 100%)', stars: false },
+        light: { css: 'linear-gradient(160deg, #e2e8f0 0%, #cbd5e1 100%)', stars: false }
+      };
+
+      function applyBackground(key, customHex = null) {
+        const bg = document.getElementById('bg-layer');
+        if (customHex) {
+          bg.style.background = customHex;
+          if (starField) starField.visible = false;
+        } else if (BG_PRESETS[key]) {
+          bg.style.background = BG_PRESETS[key].css;
+          if (starField) starField.visible = BG_PRESETS[key].stars;
+        }
+      }
+
+      // =========================================================================
+      // 12. EVENT WIRING & INITIALIZATION
+      // =========================================================================
+      function bindEvents() {
+        // Sidebar Toggle
+        document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+          document.getElementById('left-sidebar').classList.toggle('sidebar-collapsed');
+        });
+
+        // Borders Toggle
+        document.getElementById('btn-toggle-borders').addEventListener('click', (e) => {
+          state.showBorders = !state.showBorders;
+          if (borderLines) borderLines.visible = state.showBorders;
+          e.currentTarget.classList.toggle('opacity-50', !state.showBorders);
+        });
+
+        // Solar Time Controls
+        document.getElementById('solar-scrubber').addEventListener('input', (e) => {
+          state.solarLive = false;
+          state.solarMinutesUTC = parseInt(e.target.value, 10);
+          updateSolarUI();
+        });
+        document.getElementById('btn-solar-live').addEventListener('click', () => {
+          state.solarLive = true;
+          const now = new Date();
+          state.solarMinutesUTC = now.getUTCHours() * 60 + now.getUTCMinutes();
+          updateSolarUI();
+          showToast('Synced to live real-time Earth daylight');
+        });
+
+        // Background Switcher
+        const bgMenu = document.getElementById('bg-dropdown');
+        document.getElementById('btn-bg-menu').addEventListener('click', (e) => {
+          e.stopPropagation();
+          bgMenu.classList.toggle('hidden');
+        });
+        document.addEventListener('click', (e) => {
+          if (!bgMenu.contains(e.target)) bgMenu.classList.add('hidden');
+        });
+        document.querySelectorAll('.bg-preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            applyBackground(btn.dataset.bg);
+            bgMenu.classList.add('hidden');
+          });
+        });
+        document.getElementById('custom-bg-color').addEventListener('input', (e) => {
+          applyBackground(null, e.target.value);
+        });
+
+        // Filters
+        document.getElementById('filter-search').addEventListener('input', (e) => {
+          state.filters.search = e.target.value;
+          applyFilters();
+        });
+        document.getElementById('filter-region').addEventListener('change', (e) => {
+          state.filters.region = e.target.value;
+          applyFilters();
+        });
+        document.getElementById('filter-country').addEventListener('change', (e) => {
+          state.filters.country = e.target.value;
+          applyFilters();
+        });
+        document.getElementById('filter-language').addEventListener('change', (e) => {
+          state.filters.language = e.target.value;
+          applyFilters();
+        });
+        document.getElementById('filter-genre').addEventListener('change', (e) => {
+          state.filters.genre = e.target.value;
+          renderGenreChips();
+          applyFilters();
+        });
+        document.getElementById('btn-reset-filters').addEventListener('click', () => {
+          state.filters = { search: '', region: 'all', country: 'all', language: 'all', genre: 'all' };
+          document.getElementById('filter-search').value = '';
+          document.getElementById('filter-region').value = 'all';
+          document.getElementById('filter-country').value = 'all';
+          document.getElementById('filter-language').value = 'all';
+          document.getElementById('filter-genre').value = 'all';
+          renderGenreChips();
+          applyFilters();
+        });
+
+        // Player Controls
+        document.getElementById('btn-play-pause').addEventListener('click', () => {
+          if (!state.activeStation) {
+            playRandomStation();
+            return;
+          }
+          if (state.isPlaying) {
+            audioEl.pause();
+            setPlayingUI(false);
+          } else {
+            audioEl.play().then(() => setPlayingUI(true)).catch(() => showToast('Tap again to play stream'));
+          }
+        });
+        document.getElementById('btn-prev').addEventListener('click', () => stepStation(-1));
+        document.getElementById('btn-next').addEventListener('click', () => stepStation(1));
+        document.getElementById('btn-random-station').addEventListener('click', playRandomStation);
+
+        // Volume
+        document.getElementById('volume-slider').addEventListener('input', (e) => {
+          audioEl.volume = parseFloat(e.target.value);
+          audioEl.muted = audioEl.volume === 0;
+          document.getElementById('icon-vol-on').classList.toggle('hidden', audioEl.muted);
+          document.getElementById('icon-vol-off').classList.toggle('hidden', !audioEl.muted);
+        });
+        document.getElementById('btn-mute').addEventListener('click', () => {
+          audioEl.muted = !audioEl.muted;
+          document.getElementById('icon-vol-on').classList.toggle('hidden', audioEl.muted);
+          document.getElementById('icon-vol-off').classList.toggle('hidden', !audioEl.muted);
+        });
+
+        // Keyboard Shortcut: R for Random Station
+        document.addEventListener('keydown', (e) => {
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+          if (e.key.toLowerCase() === 'r') playRandomStation();
+        });
+
+        // Identify Song Modal
+        document.getElementById('btn-identify-song').addEventListener('click', openIdentifyModal);
+        document.getElementById('btn-close-identify').addEventListener('click', () => {
+          document.getElementById('identify-modal').classList.add('hidden');
+        });
+        document.getElementById('btn-mic-listen').addEventListener('click', listenWithMicAndAudD);
+        document.getElementById('btn-toggle-audd-key').addEventListener('click', () => {
+          document.getElementById('audd-key-wrap').classList.toggle('hidden');
+        });
+        document.getElementById('btn-save-identified').addEventListener('click', () => {
+          const title = document.getElementById('id-song-title').value.trim();
+          const artist = document.getElementById('id-song-artist').value.trim();
+          if (!title) {
+            showToast('Please enter a song title first');
+            return;
+          }
+          state.playlist.unshift({
+            title,
+            artist: artist || 'Unknown Artist',
+            station: state.activeStation ? state.activeStation.name : 'Manual Entry',
+            country: state.activeStation ? state.activeStation.country : 'World',
+            addedAt: new Date().toISOString()
+          });
+          savePlaylist();
+          document.getElementById('identify-modal').classList.add('hidden');
+          showToast(`Added "${title}" to My Playlist`);
+        });
+
+        // Playlist Drawer
+        const drawer = document.getElementById('playlist-drawer');
+        document.getElementById('btn-open-playlist').addEventListener('click', () => {
+          drawer.classList.remove('drawer-collapsed');
+        });
+        document.getElementById('btn-close-playlist').addEventListener('click', () => {
+          drawer.classList.add('drawer-collapsed');
+        });
+        document.getElementById('btn-manual-add-song').addEventListener('click', () => {
+          drawer.classList.add('drawer-collapsed');
+          openIdentifyModal();
+        });
+        document.getElementById('btn-clear-playlist').addEventListener('click', () => {
+          state.playlist = [];
+          savePlaylist();
+          showToast('Playlist cleared');
+        });
+
+        // Playlist Export Integrations
+        document.getElementById('btn-copy-tracks').addEventListener('click', () => {
+          if (!state.playlist.length) return showToast('Add songs to your playlist first');
+          const txt = state.playlist.map((s) => `${s.artist} - ${s.title}`).join('\n');
+          copyToClipboard(txt);
+          showToast('Tracklist copied to clipboard!');
+        });
+
+        document.getElementById('btn-export-youtube').addEventListener('click', () => {
+          if (!state.playlist.length) return showToast('Add songs to your playlist first');
+          const txt = state.playlist.map((s) => `${s.artist} - ${s.title}`).join('\n');
+          copyToClipboard(txt);
+          const first = state.playlist[0];
+          const q = encodeURIComponent(`${first.artist} ${first.title}`);
+          window.open(`https://music.youtube.com/search?q=${q}`, '_blank', 'noopener');
+          showToast('Tracklist copied! Opened YouTube Music.');
+        });
+
+        document.getElementById('btn-export-spotify').addEventListener('click', () => {
+          if (!state.playlist.length) return showToast('Add songs to your playlist first');
+          const txt = state.playlist.map((s) => `${s.artist} - ${s.title}`).join('\n');
+          copyToClipboard(txt);
+          window.open('https://www.tunemymusic.com/transfer', '_blank', 'noopener');
+          showToast('Tracklist copied! Paste into TuneMyMusic → Spotify.');
+        });
+
+        document.getElementById('btn-download-csv').addEventListener('click', () => {
+          if (!state.playlist.length) return showToast('Add songs to your playlist first');
+          const rows = ['Title,Artist,Station,Country,AddedAt'];
+          state.playlist.forEach((s) => {
+            rows.push(`"${s.title.replace(/"/g, '""')}","${s.artist.replace(/"/g, '""')}","${s.station.replace(/"/g, '""')}","${s.country}","${s.addedAt}"`);
+          });
+          downloadFile('BlueMarbleRadio-Playlist.csv', rows.join('\n'), 'text/csv');
+          showToast('Downloaded CSV playlist');
+        });
+
+        document.getElementById('btn-download-m3u').addEventListener('click', () => {
+          if (!state.playlist.length) return showToast('Add songs to your playlist first');
+          const lines = ['#EXTM3U'];
+          state.playlist.forEach((s) => {
+            lines.push(`#EXTINF:-1,${s.artist} - ${s.title}`);
+            lines.push(`https://music.youtube.com/search?q=${encodeURIComponent(s.artist + ' ' + s.title)}`);
+          });
+          downloadFile('BlueMarbleRadio-Playlist.m3u', lines.join('\n'), 'audio/x-mpegurl');
+          showToast('Downloaded M3U playlist');
+        });
+      }
+
+      // Start Application on Window Load
+      window.onload = function () {
+        initThreeGlobe();
+        populateFilterDropdowns();
+        renderGenreChips();
+        applyFilters();
+        renderPlaylist();
+        bindEvents();
+        requestAnimationFrame(animate);
+        fetchRadioBrowserStations();
+      };
+    })();
+  </script>
+</body>
+</html>
